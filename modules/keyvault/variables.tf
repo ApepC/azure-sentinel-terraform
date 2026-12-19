@@ -26,15 +26,6 @@ variable "tags" {
   default     = {}
 }
 
-variable "environment" {
-  description = "Deployment environment (dev, staging, prod)"
-  type        = string
-  validation {
-    condition     = contains(["dev", "staging", "prod"], var.environment)
-    error_message = "Environment must be dev, staging, or prod."
-  }
-}
-
 variable "backend_subnet_id" {
   description = "Resource ID of the backend subnet allowed to reach Key Vault"
   type        = string
