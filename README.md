@@ -2,16 +2,17 @@
 
 <div align="center">
 
+[![Terraform CI](https://github.com/ApepC/azure-sentinel-terraform/actions/workflows/terraform.yml/badge.svg)](https://github.com/ApepC/azure-sentinel-terraform/actions/workflows/terraform.yml)
 ![Terraform](https://img.shields.io/badge/Terraform-1.6+-7B42BC?style=for-the-badge&logo=terraform&logoColor=white)
 ![Azure](https://img.shields.io/badge/Azure-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI%2FCD-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
 ![AZ-104](https://img.shields.io/badge/AZ--104-Certified-0078D4?style=for-the-badge&logo=microsoft&logoColor=white)
-![Terraform Associate](https://img.shields.io/badge/Terraform-Associate-7B42BC?style=for-the-badge&logo=terraform&logoColor=white)
+![Terraform Associate](https://img.shields.io/badge/Terraform_Associate-2023--2025-7B42BC?style=for-the-badge&logo=terraform&logoColor=white)
 
-**Production-grade Azure infrastructure using Terraform modules, remote state, and a full CI/CD pipeline.**  
-The Terraform counterpart to the [Bicep edition](https://github.com/ApepC/azure-sentinel) — identical infrastructure, different IaC philosophy.
+**Azure infrastructure as code with Terraform modules, remote state and a CI pipeline.**  
+A portfolio project and the Terraform counterpart to the [Bicep edition](https://github.com/ApepC/azure-sentinel): the same core design, plus Microsoft Sentinel onboarding and remote state.
 
-[Deploy Now](#-quick-start) · [Architecture](#-architecture) · [Module Docs](#-modules) · [CI/CD](#-cicd-pipeline)
+[Quick Start](#-quick-start) · [Architecture](#-architecture) · [Module Docs](#-modules) · [CI/CD](#-cicd-pipeline)
 
 </div>
 
@@ -24,9 +25,9 @@ The Terraform counterpart to the [Bicep edition](https://github.com/ApepC/azure-
 | **AZ-104: Networking** | Hub VNet, 5 subnets, tiered NSGs, service endpoints, Bastion-ready |
 | **AZ-104: Storage** | Secure Storage Account — HTTPS-only, no public blob, TLS 1.2, VNet rules, GRS for prod |
 | **AZ-104: Key Vault** | RBAC auth, soft delete, purge protection (prod), network ACLs |
-| **AZ-104: Compute** | Ubuntu 22.04, Trusted Launch, managed identity, OMS agent, auto-shutdown |
-| **AZ-104: Monitoring** | Log Analytics Workspace, diagnostic settings on all resources |
-| **Terraform Associate** | Modules, remote state, variables/outputs, `count` meta-argument, `sensitive`, `validation`, provider features |
+| **AZ-104: Compute** | Ubuntu 22.04, Trusted Launch, SSH-key sign-in, managed identity, Azure Monitor Agent, auto-shutdown |
+| **AZ-104: Monitoring** | Log Analytics workspace, diagnostic settings on blob storage and Key Vault, VM logs through Azure Monitor Agent, Microsoft Sentinel onboarding |
+| **Terraform Associate** | Modules, remote state, variables/outputs, `count` meta-argument, `validation`, provider features |
 
 ---
 
@@ -82,7 +83,7 @@ azure-sentinel-terraform/
 │   ├── vnet/                        # VNet, 5 subnets, 4 NSGs, associations
 │   ├── storage/                     # Storage Account + diagnostic settings
 │   ├── keyvault/                    # Key Vault + RBAC + diagnostic settings
-│   ├── vm/                          # Linux VM + OMS agent + auto-shutdown
+│   ├── vm/                          # Linux VM + Azure Monitor Agent + auto-shutdown
 │   └── monitoring/                  # Log Analytics Workspace
 ├── environments/
 │   └── dev/
@@ -90,7 +91,7 @@ azure-sentinel-terraform/
 ├── scripts/
 │   └── bootstrap-state.sh           # One-time remote state backend setup
 └── .github/workflows/
-    └── terraform.yml                # CI/CD: validate → plan → apply → destroy
+    └── terraform.yml                # CI: fmt + validate; manual: plan → apply, destroy
 ```
 
 ### Module Dependency Graph
@@ -113,6 +114,9 @@ monitoring  ←─────────────────────�
 terraform --version   # 1.6+
 az --version          # Azure CLI 2.50+
 az login
+
+# The azurerm 4.x provider needs the subscription ID:
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 ```
 
 ### 1. Bootstrap Remote State (one-time)
@@ -121,8 +125,7 @@ az login
 chmod +x scripts/bootstrap-state.sh
 ./scripts/bootstrap-state.sh
 
-# Copy the output into the backend block in main.tf
-# Then uncomment the backend block
+# It prints the resource group and storage account names to use in step 3
 ```
 
 ### 2. Configure Variables
@@ -142,8 +145,15 @@ curl ifconfig.me
 
 ### 3. Initialize
 
+Pass the names from step 1 to the `azurerm` backend:
+
 ```bash
-terraform init
+terraform init \
+  -backend-config="resource_group_name=rg-tfstate" \
+  -backend-config="storage_account_name=<STORAGE_ACCOUNT_FROM_STEP_1>" \
+  -backend-config="container_name=tfstate" \
+  -backend-config="key=sentinel.tfstate" \
+  -backend-config="use_azuread_auth=true"
 ```
 
 ### 4. Plan (dry run)
@@ -158,7 +168,7 @@ terraform plan
 terraform apply
 ```
 
-Type `yes` when prompted. Deployment takes ~2 minutes.
+Type `yes` when prompted. To also deploy the VM, set `deploy_vm = true` and `admin_ssh_public_key` in `terraform.tfvars`.
 
 ### 6. Destroy (avoid charges)
 
@@ -170,33 +180,14 @@ terraform destroy
 
 ## ⚙️ CI/CD Pipeline
 
-GitHub Actions runs four jobs on every push:
+The GitHub Actions workflow (`terraform.yml`) has two parts:
 
-```
-Push to main / PR
-       │
-       ▼
- ┌─────────────┐
- │  Validate   │  terraform fmt + validate (no backend needed)
- └──────┬──────┘
-        │
-        ▼
- ┌─────────────┐
- │    Plan     │  terraform plan → artifact + PR comment
- └──────┬──────┘
-        │ (main branch only)
-        ▼
- ┌─────────────┐
- │    Apply    │  terraform apply -auto-approve (uses saved plan)
- └─────────────┘
+- **On every push and pull request:** `terraform fmt -check`, `terraform init -backend=false`
+  and `terraform validate`. This needs no Azure account.
+- **Started by hand from the Actions tab:** choose `plan`, `apply` (plan, then apply that
+  saved plan) or `destroy` (dev only, behind an approval environment).
 
-  Manual only:
- ┌─────────────┐
- │   Destroy   │  dev environment only, requires approval gate
- └─────────────┘
-```
-
-### GitHub Secrets Required
+### GitHub Secrets Required (manual jobs only)
 
 | Secret | Description |
 |---|---|
@@ -204,8 +195,9 @@ Push to main / PR
 | `ARM_CLIENT_SECRET` | Service principal secret |
 | `ARM_SUBSCRIPTION_ID` | Your Azure subscription ID |
 | `ARM_TENANT_ID` | Your Azure tenant ID |
+| `TF_BACKEND_STORAGE_ACCOUNT` | State storage account name from `bootstrap-state.sh` |
 | `ADMIN_CIDR` | Your IP (e.g. `203.0.113.5/32`) |
-| `VM_ADMIN_PASSWORD` | VM password (if deploying VM) |
+| `VM_SSH_PUBLIC_KEY` | Your SSH public key (if deploying the VM) |
 
 ### Create Service Principal
 
@@ -231,7 +223,6 @@ az ad sp create-for-rbac \
 - Module `count` meta-argument for conditional VM deployment
 
 **Variables & Validation**
-- `sensitive = true` on passwords and CIDRs
 - `validation` blocks with `cidrhost()` and `contains()` for input safety
 - `default` values with environment-appropriate overrides
 
@@ -247,7 +238,6 @@ az ad sp create-for-rbac \
 
 **Outputs**
 - Structured outputs at both module and root level
-- `sensitive = true` on workspace primary key output
 - Null-safe conditional output for optional VM (`var.deploy_vm ? ... : null`)
 
 ---
@@ -279,19 +269,19 @@ az ad sp create-for-rbac \
 | **Portability** | Azure only | Multi-cloud capable |
 | **AZ-104 relevance** | Native ARM alignment | Industry-standard IaC |
 
-Both deploy **identical infrastructure**. The Bicep edition shows Azure-native fluency. This edition shows tool-agnostic IaC skills — more valuable on a resume for roles that aren't Azure-exclusive.
+Both deploy the same core design. The Bicep edition uses Azure's native language; this edition uses Terraform, which also works across clouds.
 
 ---
 
 ## 📜 License
 
-MIT — use freely, attribution appreciated.
+[MIT](LICENSE) — use freely, attribution appreciated.
 
 ---
 
 <div align="center">
 
-Built by **C Solo** | AZ-104 Certified · Terraform Associate Dec 2023 – Dec 2025  
+Built by **ApepC** | AZ-104 Certified · Terraform Associate (2023–2025)  
  [Bicep Edition](https://github.com/ApepC/azure-sentinel)
 
 </div>

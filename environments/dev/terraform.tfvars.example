@@ -7,7 +7,7 @@
 environment  = "dev"
 location     = "eastus"
 project_name = "sentinel"
-owner        = "C Solo"
+owner        = "ApepC"
 
 # Replace with your public IP in CIDR notation:
 #   curl ifconfig.me
@@ -28,8 +28,8 @@ subnets = {
 deploy_vm      = false
 admin_username = "azureadmin"
 
-# Required only if deploy_vm = true (min 12 characters)
-# admin_password = "REPLACE_ME_12_CHARS_MIN"
+# Required only if deploy_vm = true: your SSH public key
+# admin_ssh_public_key = "ssh-ed25519 AAAA... you@example.com"
 
 # ── Additional tags ───────────────────────────────────────────
 # These merge with the common tags applied by the root module.

@@ -85,15 +85,10 @@ variable "admin_username" {
   }
 }
 
-variable "admin_password" {
-  description = "VM administrator password (required if deploy_vm = true, min 12 chars)"
+variable "admin_ssh_public_key" {
+  description = "SSH public key for the VM admin user (required if deploy_vm = true)"
   type        = string
-  sensitive   = true
   default     = ""
-  validation {
-    condition     = var.admin_password == "" || length(var.admin_password) >= 12
-    error_message = "admin_password must be at least 12 characters when set."
-  }
 }
 
 variable "vm_size" {

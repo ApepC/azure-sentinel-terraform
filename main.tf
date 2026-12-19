@@ -9,7 +9,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 3.90"
+      version = "~> 4.0"
     }
     random = {
       source  = "hashicorp/random"
@@ -44,7 +44,6 @@ provider "azurerm" {
     }
     virtual_machine {
       delete_os_disk_on_deletion = true
-      graceful_shutdown          = true
     }
     resource_group {
       # Set to false so `terraform destroy` cleanly tears down the demo.
@@ -140,25 +139,18 @@ module "keyvault" {
 }
 
 # ── Virtual Machine (optional) ───────────────────────────────
+# The vm module checks that admin_ssh_public_key is a valid key when deploy_vm = true.
 module "vm" {
   source = "./modules/vm"
   count  = var.deploy_vm ? 1 : 0
 
-  prefix              = local.prefix
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  tags                = local.common_tags
-  subnet_id           = module.vnet.subnet_ids["snet-management"]
-  admin_username      = var.admin_username
-  admin_password      = var.admin_password
-  vm_size             = var.vm_size
-  log_workspace_id    = module.monitoring.workspace_id
-  log_workspace_key   = module.monitoring.workspace_primary_key
-
-  lifecycle {
-    precondition {
-      condition     = !var.deploy_vm || length(var.admin_password) >= 12
-      error_message = "admin_password must be at least 12 characters when deploy_vm = true."
-    }
-  }
+  prefix                     = local.prefix
+  location                   = azurerm_resource_group.main.location
+  resource_group_name        = azurerm_resource_group.main.name
+  tags                       = local.common_tags
+  subnet_id                  = module.vnet.subnet_ids["snet-management"]
+  admin_username             = var.admin_username
+  admin_ssh_public_key       = var.admin_ssh_public_key
+  vm_size                    = var.vm_size
+  log_analytics_workspace_id = module.monitoring.workspace_id
 }

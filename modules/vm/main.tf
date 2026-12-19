@@ -1,5 +1,5 @@
 # ── Module: Linux Virtual Machine ───────────────────────────
-# Ubuntu 22.04 LTS, Trusted Launch, OMS agent,
+# Ubuntu 22.04 LTS, Trusted Launch, SSH-key sign-in, Azure Monitor Agent,
 # system-assigned identity, no public IP, auto-shutdown
 
 # ── Network Interface ────────────────────────────────────────
@@ -24,10 +24,15 @@ resource "azurerm_linux_virtual_machine" "main" {
   resource_group_name = var.resource_group_name
   size                = var.vm_size
   admin_username      = var.admin_username
-  admin_password      = var.admin_password
   tags                = var.tags
 
-  disable_password_authentication = false
+  # SSH keys only: password sign-in is turned off.
+  disable_password_authentication = true
+
+  admin_ssh_key {
+    username   = var.admin_username
+    public_key = var.admin_ssh_public_key
+  }
 
   network_interface_ids = [azurerm_network_interface.main.id]
 
@@ -77,23 +82,64 @@ resource "azurerm_virtual_machine_extension" "patch" {
   })
 }
 
-# ── OMS Agent → Log Analytics ────────────────────────────────
-# NOTE: MMA is deprecated — see README Roadmap for AMA + DCR migration.
-resource "azurerm_virtual_machine_extension" "oms" {
-  name                       = "OmsAgentForLinux"
+# ── Azure Monitor Agent → Log Analytics ─────────────────────
+# Replaces the Log Analytics (OMS) agent, which Microsoft retired in August 2024.
+# The agent signs in with the VM's managed identity, so no workspace key is needed.
+resource "azurerm_virtual_machine_extension" "ama" {
+  name                       = "AzureMonitorLinuxAgent"
   virtual_machine_id         = azurerm_linux_virtual_machine.main.id
-  publisher                  = "Microsoft.EnterpriseCloud.Monitoring"
-  type                       = "OmsAgentForLinux"
-  type_handler_version       = "1.19"
+  publisher                  = "Microsoft.Azure.Monitor"
+  type                       = "AzureMonitorLinuxAgent"
+  type_handler_version       = "1.0"
   auto_upgrade_minor_version = true
+  automatic_upgrade_enabled  = true
+}
 
-  settings = jsonencode({
-    workspaceId = var.log_workspace_id
-  })
+# What the agent collects and where it sends it
+resource "azurerm_monitor_data_collection_rule" "vm" {
+  name                = "dcr-vm-${var.prefix}"
+  location            = var.location
+  resource_group_name = var.resource_group_name
+  kind                = "Linux"
+  tags                = var.tags
 
-  protected_settings = jsonencode({
-    workspaceKey = var.log_workspace_key
-  })
+  destinations {
+    log_analytics {
+      name                  = "logAnalytics"
+      workspace_resource_id = var.log_analytics_workspace_id
+    }
+  }
+
+  data_flow {
+    streams      = ["Microsoft-Syslog", "Microsoft-Perf"]
+    destinations = ["logAnalytics"]
+  }
+
+  data_sources {
+    syslog {
+      name           = "syslog"
+      streams        = ["Microsoft-Syslog"]
+      facility_names = ["auth", "authpriv", "daemon", "kern", "syslog"]
+      log_levels     = ["Warning", "Error", "Critical", "Alert", "Emergency"]
+    }
+
+    performance_counter {
+      name                          = "perf"
+      streams                       = ["Microsoft-Perf"]
+      sampling_frequency_in_seconds = 60
+      counter_specifiers = [
+        "Processor(*)\\% Processor Time",
+        "Memory(*)\\% Used Memory",
+        "Logical Disk(*)\\% Used Space",
+      ]
+    }
+  }
+}
+
+resource "azurerm_monitor_data_collection_rule_association" "vm" {
+  name                    = "dcra-vm-${var.prefix}"
+  target_resource_id      = azurerm_linux_virtual_machine.main.id
+  data_collection_rule_id = azurerm_monitor_data_collection_rule.vm.id
 }
 
 # ── Auto-shutdown (cost control) ─────────────────────────────
