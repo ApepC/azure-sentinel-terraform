@@ -3,12 +3,12 @@
 data "azurerm_client_config" "current" {}
 
 resource "azurerm_key_vault" "main" {
-  name                       = "kv-${var.prefix}-${var.suffix}"
-  location                   = var.location
-  resource_group_name        = var.resource_group_name
-  tenant_id                  = data.azurerm_client_config.current.tenant_id
-  sku_name                   = "standard"
-  tags                       = var.tags
+  name                = "kv-${var.prefix}-${var.suffix}"
+  location            = var.location
+  resource_group_name = var.resource_group_name
+  tenant_id           = data.azurerm_client_config.current.tenant_id
+  sku_name            = "standard"
+  tags                = var.tags
 
   # RBAC over legacy access policies — AZ-104 best practice
   enable_rbac_authorization  = true

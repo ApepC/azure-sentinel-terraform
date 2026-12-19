@@ -30,13 +30,12 @@ variable "admin_username" {
   default     = "azureadmin"
 }
 
-variable "admin_password" {
-  description = "Administrator password for the VM (min 12 characters)"
+variable "admin_ssh_public_key" {
+  description = "SSH public key for the admin user, e.g. the contents of ~/.ssh/id_ed25519.pub"
   type        = string
-  sensitive   = true
   validation {
-    condition     = length(var.admin_password) >= 12
-    error_message = "admin_password must be at least 12 characters."
+    condition     = can(regex("^(ssh-(rsa|ed25519)|ecdsa-sha2-nistp[0-9]+) ", var.admin_ssh_public_key))
+    error_message = "admin_ssh_public_key must be an OpenSSH public key (ssh-ed25519, ssh-rsa or ecdsa)."
   }
 }
 
@@ -46,13 +45,7 @@ variable "vm_size" {
   default     = "Standard_B2s"
 }
 
-variable "log_workspace_id" {
-  description = "Log Analytics Workspace ID for the OMS agent"
+variable "log_analytics_workspace_id" {
+  description = "Resource ID of the Log Analytics workspace that receives VM logs"
   type        = string
-}
-
-variable "log_workspace_key" {
-  description = "Log Analytics Workspace primary key for the OMS agent"
-  type        = string
-  sensitive   = true
 }
